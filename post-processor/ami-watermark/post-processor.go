@@ -149,16 +149,16 @@ func (p *PostProcessor) PostProcess(ctx context.Context, ui packer.Ui, artifact 
 			client = p.ec2Client(cfg)
 		}
 
-		var stsSvc stsAPI = sts.NewFromConfig(cfg)
-		if p.stsClient != nil {
-			stsSvc = p.stsClient(cfg)
-		}
+		// var stsSvc stsAPI = sts.NewFromConfig(cfg)
+		// if p.stsClient != nil {
+		// 	stsSvc = p.stsClient(cfg)
+		// }
 
-		whoami, err := stsSvc.GetCallerIdentity(ctx, &sts.GetCallerIdentityInput{})
-		if err != nil {
-			return artifact, keepInputArtifactBool, false, fmt.Errorf("GetCallerIdentity: %w", err)
-		}
-		ui.Say(*whoami.Arn)
+		// whoami, err := stsSvc.GetCallerIdentity(ctx, &sts.GetCallerIdentityInput{})
+		// if err != nil {
+		// 	return artifact, keepInputArtifactBool, false, fmt.Errorf("GetCallerIdentity: %w", err)
+		// }
+		// ui.Say(*whoami.Arn)
 
 		id := ref.ID
 		for _, watermarkName := range p.config.WatermarkNames {
