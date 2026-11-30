@@ -1,13 +1,15 @@
-// Copyright IBM Corp. 2013, 2025
+// Copyright IBM Corp. 2013, 2026
 // SPDX-License-Identifier: MPL-2.0
 
 package config
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 
@@ -51,7 +53,7 @@ var DefaultDecodeHookFuncs = []mapstructure.DecodeHookFunc{
 
 // Decode decodes the configuration into the target and optionally
 // automatically interpolates all the configuration as it goes.
-func Decode(target interface{}, config *DecodeOpts, raws ...interface{}) error {
+func Decode(target any, config *DecodeOpts, raws ...any) error {
 	// loop over raws once to get cty values from hcl, if that's a thing.
 	for i, raw := range raws {
 		// check for cty values and transform them to json then to a
@@ -67,9 +69,9 @@ func Decode(target interface{}, config *DecodeOpts, raws ...interface{}) error {
 		flatCfg := ctarget.FlatMapstructure()
 		err := gocty.FromCtyValue(cval, flatCfg)
 		if err != nil {
-			switch err := err.(type) {
-			case cty.PathError:
-				return fmt.Errorf("%v: %v", err, err.Path)
+			var pathErr cty.PathError
+			if errors.As(err, &pathErr) {
+				return fmt.Errorf("%v: %v", pathErr, pathErr.Path)
 			}
 			return err
 		}
@@ -77,7 +79,7 @@ func Decode(target interface{}, config *DecodeOpts, raws ...interface{}) error {
 		if err != nil {
 			return err
 		}
-		var raw map[string]interface{}
+		var raw map[string]any
 		if err := json.Unmarshal(b, &raw); err != nil {
 			return err
 		}
@@ -182,11 +184,8 @@ func Decode(target interface{}, config *DecodeOpts, raws ...interface{}) error {
 					// example "amazon*" for all amazon builders, or * for
 					// all builders
 					if glob.Glob(k, config.PluginType) {
-						for _, deprecatedOption := range deprecatedOptions {
-							if unused == deprecatedOption {
-								fixable = true
-								break
-							}
+						if slices.Contains(deprecatedOptions, unused) {
+							fixable = true
 						}
 					}
 					if fixable {
@@ -222,7 +221,7 @@ func Decode(target interface{}, config *DecodeOpts, raws ...interface{}) error {
 	return nil
 }
 
-func DetectContextData(raws ...interface{}) (map[interface{}]interface{}, []interface{}) {
+func DetectContextData(raws ...any) (map[any]any, []any) {
 	// In provisioners, the last value pulled from raws is the placeholder data
 	// for build-specific variables. Pull these out to add to interpolation
 	// context.
@@ -235,7 +234,7 @@ func DetectContextData(raws ...interface{}) (map[interface{}]interface{}, []inte
 	if pd, ok := placeholderData.(map[string]string); ok {
 		if uuid, ok := pd["PackerRunUUID"]; ok {
 			if strings.Contains(uuid, "Build_PackerRunUUID.") {
-				cast := make(map[interface{}]interface{})
+				cast := make(map[any]any)
 				for k, v := range pd {
 					cast[k] = v
 				}
@@ -247,7 +246,7 @@ func DetectContextData(raws ...interface{}) (map[interface{}]interface{}, []inte
 
 	// but with normal interface conversion across the rpc, it'll look like a
 	// map[interface]interface, not a map[string]string
-	if pd, ok := placeholderData.(map[interface{}]interface{}); ok {
+	if pd, ok := placeholderData.(map[any]any); ok {
 		if uuid, ok := pd["PackerRunUUID"]; ok {
 			if strings.Contains(uuid.(string), "Build_PackerRunUUID.") {
 				raws = raws[:len(raws)-1]
@@ -261,7 +260,7 @@ func DetectContextData(raws ...interface{}) (map[interface{}]interface{}, []inte
 
 // DetectContext builds a base interpolate.Context, automatically
 // detecting things like user variables from the raw configuration params.
-func DetectContext(raws ...interface{}) (*interpolate.Context, error) {
+func DetectContext(raws ...any) (*interpolate.Context, error) {
 	var s struct {
 		BuildName               string            `mapstructure:"packer_build_name"`
 		BuildType               string            `mapstructure:"packer_builder_type"`
@@ -288,7 +287,7 @@ func DetectContext(raws ...interface{}) (*interpolate.Context, error) {
 	}, nil
 }
 
-func uint8ToStringHook(f reflect.Kind, t reflect.Kind, v interface{}) (interface{}, error) {
+func uint8ToStringHook(f reflect.Kind, t reflect.Kind, v any) (any, error) {
 	// We need to convert []uint8 to string. We have to do this
 	// because internally Packer uses MsgPack for RPC and the MsgPack
 	// codec turns strings into []uint8
@@ -304,16 +303,15 @@ func uint8ToStringHook(f reflect.Kind, t reflect.Kind, v interface{}) (interface
 	return v, nil
 }
 
-func stringToTrilean(f reflect.Type, t reflect.Type, v interface{}) (interface{}, error) {
+func stringToTrilean(f reflect.Type, t reflect.Type, v any) (any, error) {
 	// We have a custom data type, config, which we read from a string and
 	// then cast to a *bool. Why? So that we can appropriately read "unset"
 	// *bool values in order to intelligently default, even when the values are
 	// being set by a template variable.
 
-	testTril, _ := TrileanFromString("")
-	if t == reflect.TypeOf(testTril) {
+	if t == reflect.TypeFor[Trilean]() {
 		// From value is string
-		if f == reflect.TypeOf("") {
+		if f == reflect.TypeFor[string]() {
 			tril, err := TrileanFromString(v.(string))
 			if err != nil {
 				return v, fmt.Errorf("Error parsing bool from given var: %s", err)
@@ -321,7 +319,7 @@ func stringToTrilean(f reflect.Type, t reflect.Type, v interface{}) (interface{}
 			return tril, nil
 		} else {
 			// From value is boolean
-			if f == reflect.TypeOf(true) {
+			if f == reflect.TypeFor[bool]() {
 				tril := TrileanFromBool(v.(bool))
 				return tril, nil
 			}

@@ -1,4 +1,4 @@
-// Copyright IBM Corp. 2013, 2025
+// Copyright IBM Corp. 2013, 2026
 // SPDX-License-Identifier: MPL-2.0
 
 //go:generate packer-sdc struct-markdown
@@ -215,6 +215,7 @@ func (b *Builder) Run(ctx context.Context, ui packersdk.Ui, hook packersdk.Hook)
 			Ctx:                               b.config.ctx,
 			Debug:                             b.config.PackerDebug,
 			EbsOptimized:                      b.config.EbsOptimized,
+			EnableNestedVirtualization:        b.config.EnableNestedVirtualization,
 			ExpectedRootDevice:                "ebs",
 			IsBurstableInstanceType:           b.config.RunConfig.IsBurstableInstanceType(),
 			EnableUnlimitedCredits:            b.config.EnableUnlimitedCredits,
@@ -222,6 +223,7 @@ func (b *Builder) Run(ctx context.Context, ui packersdk.Ui, hook packersdk.Hook)
 			HttpTokens:                        b.config.Metadata.HttpTokens,
 			HttpPutResponseHopLimit:           b.config.Metadata.HttpPutResponseHopLimit,
 			InstanceMetadataTags:              b.config.Metadata.InstanceMetadataTags,
+			HttpProtocolIpv6:                  b.config.Metadata.HttpProtocolIpv6,
 			InstanceInitiatedShutdownBehavior: b.config.InstanceInitiatedShutdownBehavior,
 			InstanceType:                      b.config.InstanceType,
 			FleetTags:                         b.config.FleetTags,
@@ -258,6 +260,7 @@ func (b *Builder) Run(ctx context.Context, ui packersdk.Ui, hook packersdk.Hook)
 			Ctx:                               b.config.ctx,
 			Debug:                             b.config.PackerDebug,
 			EbsOptimized:                      b.config.EbsOptimized,
+			EnableNestedVirtualization:        b.config.EnableNestedVirtualization,
 			EnableNitroEnclave:                b.config.EnableNitroEnclave,
 			IsBurstableInstanceType:           b.config.RunConfig.IsBurstableInstanceType(),
 			EnableUnlimitedCredits:            b.config.EnableUnlimitedCredits,
@@ -266,6 +269,7 @@ func (b *Builder) Run(ctx context.Context, ui packersdk.Ui, hook packersdk.Hook)
 			HttpTokens:                        b.config.Metadata.HttpTokens,
 			HttpPutResponseHopLimit:           b.config.Metadata.HttpPutResponseHopLimit,
 			InstanceMetadataTags:              b.config.Metadata.InstanceMetadataTags,
+			HttpProtocolIpv6:                  b.config.Metadata.HttpProtocolIpv6,
 			InstanceInitiatedShutdownBehavior: b.config.InstanceInitiatedShutdownBehavior,
 			InstanceType:                      b.config.InstanceType,
 			IsRestricted:                      b.config.IsChinaCloud(),
@@ -273,6 +277,7 @@ func (b *Builder) Run(ctx context.Context, ui packersdk.Ui, hook packersdk.Hook)
 			Tags:                              b.config.RunTags,
 			LicenseSpecifications:             b.config.LicenseSpecifications,
 			HostResourceGroupArn:              b.config.Placement.HostResourceGroupArn,
+			HostId:                            b.config.Placement.HostId,
 			Tenancy:                           tenancy,
 			UserData:                          b.config.UserData,
 			UserDataFile:                      b.config.UserDataFile,
@@ -320,9 +325,10 @@ func (b *Builder) Run(ctx context.Context, ui packersdk.Ui, hook packersdk.Hook)
 			Ctx:                       b.config.ctx,
 		},
 		&awscommon.StepIamInstanceProfile{
-			PollingConfig:                             b.config.PollingConfig,
-			IamInstanceProfile:                        b.config.IamInstanceProfile,
-			SkipProfileValidation:                     b.config.SkipProfileValidation,
+			PollingConfig:         b.config.PollingConfig,
+			IamInstanceProfile:    b.config.IamInstanceProfile,
+			InstanceType:          b.config.EffectiveInstanceType(),
+			SkipProfileValidation: b.config.SkipProfileValidation,
 			TemporaryIamInstanceProfilePolicyDocument: b.config.TemporaryIamInstanceProfilePolicyDocument,
 			Tags: b.config.RunTags,
 			Ctx:  b.config.ctx,
@@ -339,13 +345,15 @@ func (b *Builder) Run(ctx context.Context, ui packersdk.Ui, hook packersdk.Hook)
 			BuildName: b.config.PackerBuildName,
 		},
 		&awscommon.StepCreateSSMTunnel{
-			AwsConfig:        *awsConfig,
-			Region:           awsConfig.Region,
-			PauseBeforeSSM:   b.config.PauseBeforeSSM,
-			LocalPortNumber:  b.config.SessionManagerPort,
-			RemotePortNumber: b.config.Comm.Port(),
-			SSMAgentEnabled:  b.config.SSMAgentEnabled(),
-			SSHConfig:        &b.config.Comm.SSH,
+			AwsConfig:         *awsConfig,
+			Region:            awsConfig.Region,
+			PauseBeforeSSM:    b.config.PauseBeforeSSM,
+			LocalPortNumber:   b.config.SessionManagerPort,
+			RemotePortNumber:  b.config.Comm.Port(),
+			SSMAgentEnabled:   b.config.SSMAgentEnabled(),
+			SSHConfig:         &b.config.Comm.SSH,
+			DocumentName:      b.config.SSMDocument,
+			ReconnectOnReboot: b.config.SessionManagerReconnectOnReboot,
 		},
 		&communicator.StepConnect{
 			Config: &b.config.RunConfig.Comm,

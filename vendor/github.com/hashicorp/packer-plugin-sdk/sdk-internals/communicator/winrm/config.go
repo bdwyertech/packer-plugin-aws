@@ -1,4 +1,4 @@
-// Copyright IBM Corp. 2013, 2025
+// Copyright IBM Corp. 2013, 2026
 // SPDX-License-Identifier: MPL-2.0
 
 package winrm
@@ -16,6 +16,7 @@ type Config struct {
 	Username           string
 	Password           string
 	Timeout            time.Duration
+	ConnectTimeout     time.Duration
 	Https              bool
 	Insecure           bool
 	TransportDecorator func() winrm.Transporter

@@ -1,4 +1,4 @@
-// Copyright IBM Corp. 2013, 2025
+// Copyright IBM Corp. 2013, 2026
 // SPDX-License-Identifier: MPL-2.0
 
 package packer
@@ -43,7 +43,7 @@ type RemoteCmd struct {
 	m sync.Mutex
 
 	exitChInit sync.Once
-	exitCh     chan interface{}
+	exitCh     chan any
 }
 
 // A Communicator is the interface used to communicate with the machine
@@ -85,12 +85,12 @@ type Communicator interface {
 
 type ConfigurableCommunicator interface {
 	HCL2Speccer
-	Configure(...interface{}) ([]string, error)
+	Configure(...any) ([]string, error)
 }
 
 // RunWithUi runs the remote command and streams the output to any configured
 // Writers for stdout/stderr, while also writing each line as it comes to a Ui.
-// RunWithUi will not return until the command finishes or is cancelled.
+// RunWithUi will not return until the command finishes or is canceled.
 func (r *RemoteCmd) RunWithUi(ctx context.Context, c Communicator, ui Ui) error {
 	r.initchan()
 
@@ -126,49 +126,52 @@ func (r *RemoteCmd) RunWithUi(ctx context.Context, c Communicator, ui Ui) error 
 	// Create the channels we'll use for data
 	stdoutCh := iochan.DelimReader(stdout_r, '\n')
 	stderrCh := iochan.DelimReader(stderr_r, '\n')
+	cleanupCh := make(chan struct{})
+	defer close(cleanupCh)
 
 	// Start the goroutine to watch for the exit
 	go func() {
-		defer stdout_w.Close()
-		defer stderr_w.Close()
-		r.Wait()
+		select {
+		case <-r.exitCh:
+		case <-cleanupCh:
+		}
+
+		stdout_w.Close()
+		stderr_w.Close()
 	}()
 
 	// Loop and get all our output
 	var wg sync.WaitGroup
 	var ctxErr error
-	wg.Add(1)
 
-	go func() {
-		defer wg.Done()
-		exiting := false
+	wg.Go(func() {
 
-		for !exiting {
+		for stdoutCh != nil || stderrCh != nil {
 			select {
 			case output, ok := <-stderrCh:
-				if ok && output != "" {
+				if !ok {
+					stderrCh = nil
+					continue
+				}
+
+				if output != "" {
 					ui.Error(r.cleanOutputLine(output))
 				}
 			case output, ok := <-stdoutCh:
-				if ok && output != "" {
+				if !ok {
+					stdoutCh = nil
+					continue
+				}
+
+				if output != "" {
 					ui.Say(r.cleanOutputLine(output))
 				}
-			case <-r.exitCh:
-				exiting = true
 			case <-ctx.Done():
 				ctxErr = ctx.Err()
 				return
 			}
 		}
-
-		// Drain remaining messages from stdout and stderr if channels are still open.
-		for output := range stdoutCh {
-			ui.Say(r.cleanOutputLine(output))
-		}
-		for output := range stderrCh {
-			ui.Error(r.cleanOutputLine(output))
-		}
-	}()
+	})
 
 	// Start the command
 	if err := c.Start(ctx, r); err != nil {
@@ -212,7 +215,7 @@ func (r *RemoteCmd) ExitStatus() int {
 func (r *RemoteCmd) initchan() {
 	r.exitChInit.Do(func() {
 		if r.exitCh == nil {
-			r.exitCh = make(chan interface{})
+			r.exitCh = make(chan any)
 		}
 	})
 }

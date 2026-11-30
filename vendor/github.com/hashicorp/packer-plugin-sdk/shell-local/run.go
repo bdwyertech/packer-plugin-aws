@@ -1,4 +1,4 @@
-// Copyright IBM Corp. 2013, 2025
+// Copyright IBM Corp. 2013, 2026
 // SPDX-License-Identifier: MPL-2.0
 
 package shell_local
@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
 
@@ -20,24 +21,18 @@ import (
 	"github.com/hashicorp/packer-plugin-sdk/tmp"
 )
 
-func Run(ctx context.Context, ui packersdk.Ui, config *Config, generatedData map[string]interface{}) (bool, error) {
+func Run(ctx context.Context, ui packersdk.Ui, config *Config, generatedData map[string]any) (bool, error) {
 	if generatedData != nil {
 		config.generatedData = generatedData
 	} else {
 		// No fear; probably just in the post-processor, not provisioner.
 		// Make sure it's not a nil map so we can assign to it later.
-		config.generatedData = make(map[string]interface{})
+		config.generatedData = make(map[string]any)
 	}
 	config.ctx.Data = generatedData
 	// Check if shell-local can even execute against this runtime OS
 	if len(config.OnlyOn) > 0 {
-		runCommand := false
-		for _, os := range config.OnlyOn {
-			if os == runtime.GOOS {
-				runCommand = true
-				break
-			}
-		}
+		runCommand := slices.Contains(config.OnlyOn, runtime.GOOS)
 		if !runCommand {
 			ui.Say("Skipping shell-local due to runtime OS")
 			log.Printf("[INFO] (shell-local): skipping shell-local due to missing runtime OS")
@@ -175,7 +170,7 @@ func createInterpolatedCommands(config *Config, script string, flattenedEnvVars 
 }
 
 func createFlattenedEnvVars(config *Config) (string, error) {
-	flattened := ""
+	var flattened strings.Builder
 	envVars := make(map[string]string)
 
 	// Always available Packer provided env vars
@@ -223,7 +218,7 @@ func createFlattenedEnvVars(config *Config) (string, error) {
 	sort.Strings(keys)
 
 	for _, key := range keys {
-		flattened += fmt.Sprintf(config.EnvVarFormat, key, envVars[key])
+		flattened.WriteString(fmt.Sprintf(config.EnvVarFormat, key, envVars[key]))
 	}
-	return flattened, nil
+	return flattened.String(), nil
 }

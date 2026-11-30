@@ -1,12 +1,13 @@
-// Copyright IBM Corp. 2013, 2025
+// Copyright IBM Corp. 2013, 2026
 // SPDX-License-Identifier: MPL-2.0
 
 package ssh
 
 import (
-	"golang.org/x/term"
 	"io"
 	"log"
+
+	"golang.org/x/term"
 
 	"golang.org/x/crypto/ssh"
 )

@@ -45,6 +45,7 @@ type StepRunSpotInstance struct {
 	HttpTokens                        string
 	HttpPutResponseHopLimit           int32
 	InstanceMetadataTags              string
+	HttpProtocolIpv6                  string
 	InstanceInitiatedShutdownBehavior string
 	InstanceType                      string
 	Region                            string
@@ -61,6 +62,7 @@ type StepRunSpotInstance struct {
 	NoEphemeral                       bool
 	IsBurstableInstanceType           bool
 	EnableUnlimitedCredits            bool
+	EnableNestedVirtualization        bool
 
 	instanceId string
 }
@@ -171,6 +173,12 @@ func (s *StepRunSpotInstance) CreateTemplateData(userData *string, az string,
 			CPUCreditsUnlimited)}
 	}
 
+	if s.EnableNestedVirtualization {
+		templateData.CpuOptions = &ec2types.LaunchTemplateCpuOptionsRequest{
+			NestedVirtualization: ec2types.NestedVirtualizationSpecificationEnabled,
+		}
+	}
+
 	if s.HttpEndpoint == "enabled" {
 		templateData.MetadataOptions = &ec2types.LaunchTemplateInstanceMetadataOptionsRequest{
 			HttpEndpoint:            ec2types.LaunchTemplateInstanceMetadataEndpointState(s.HttpEndpoint),
@@ -182,6 +190,11 @@ func (s *StepRunSpotInstance) CreateTemplateData(userData *string, az string,
 	if s.InstanceMetadataTags == "enabled" {
 		templateData.MetadataOptions.InstanceMetadataTags = ec2types.LaunchTemplateInstanceMetadataTagsState(
 			s.InstanceMetadataTags)
+	}
+
+	if s.HttpProtocolIpv6 == "enabled" {
+		templateData.MetadataOptions.HttpProtocolIpv6 = ec2types.LaunchTemplateInstanceMetadataProtocolIpv6(
+			s.HttpProtocolIpv6)
 	}
 
 	// If instance type is not set, we'll just pick the lowest priced instance

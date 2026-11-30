@@ -1,4 +1,4 @@
-// Copyright IBM Corp. 2013, 2025
+// Copyright IBM Corp. 2013, 2026
 // SPDX-License-Identifier: MPL-2.0
 
 // Package winrm implements the WinRM communicator. Plugin maintainers should not
@@ -36,6 +36,7 @@ func New(config *Config) (*Communicator, error) {
 		Port:     config.Port,
 		HTTPS:    config.Https,
 		Insecure: config.Insecure,
+		Timeout:  config.ConnectTimeout,
 
 		/*
 			TODO
@@ -131,7 +132,7 @@ func (c *Communicator) Download(src string, dst io.Writer) error {
 	base64DecodePipe := &Base64Pipe{w: dst}
 
 	cmd := winrm.Powershell(fmt.Sprintf(encodeScript, src))
-	_, err = client.Run(cmd, base64DecodePipe, io.Discard)
+	_, err = client.RunWithContext(context.Background(), cmd, base64DecodePipe, io.Discard)
 
 	return err
 }

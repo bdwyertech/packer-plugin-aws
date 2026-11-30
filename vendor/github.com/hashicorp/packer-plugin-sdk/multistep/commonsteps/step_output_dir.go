@@ -1,4 +1,4 @@
-// Copyright IBM Corp. 2013, 2025
+// Copyright IBM Corp. 2013, 2026
 // SPDX-License-Identifier: MPL-2.0
 
 package commonsteps
@@ -69,14 +69,14 @@ func (s *StepOutputDir) Cleanup(state multistep.StateBag) {
 		return
 	}
 
-	_, cancelled := state.GetOk(multistep.StateCancelled)
+	_, canceled := state.GetOk(multistep.StateCancelled)
 	_, halted := state.GetOk(multistep.StateHalted)
 
-	if cancelled || halted {
+	if canceled || halted {
 		ui := state.Get("ui").(packersdk.Ui)
 
 		ui.Say("Deleting output directory...")
-		for i := 0; i < 5; i++ {
+		for range 5 {
 			err := os.RemoveAll(s.Path)
 			if err == nil {
 				break
