@@ -24,9 +24,14 @@ import (
 	"github.com/hashicorp/packer-plugin-sdk/template/interpolate"
 )
 
-// BuilderId is the ID of this post processor.
-// nolint: golint
-const BuilderId = "packer.post-processor.ami-watermark"
+const (
+	// BuilderId is the ID of this post processor.
+	// nolint: golint
+	BuilderId = "packer.post-processor.ami-watermark"
+	// Packer handles keep_input_artifact itself and does not pass it to plugins.
+	// This value is the default unless the user sets keep_input_artifact.
+	keepInputArtifactBool = true
+)
 
 // Config is the post-processor configuration with interpolation supported.
 type Config struct {
@@ -114,7 +119,7 @@ func (p *PostProcessor) Configure(raws ...any) error {
 func (p *PostProcessor) PostProcess(ctx context.Context, ui packer.Ui, artifact packer.Artifact) (packer.Artifact, bool, bool, error) {
 	// Builder compatibility check
 	if !helpers.IsAMIBuilder(artifact.BuilderId()) {
-		return artifact, true, false, fmt.Errorf(
+		return artifact, keepInputArtifactBool, false, fmt.Errorf(
 			"unexpected artifact type: %s\nCan only attach watermarks from Amazon builders (ebs, ebssurrogate, ebsvolume, chroot, instance)",
 			artifact.BuilderId(),
 		)
@@ -123,16 +128,16 @@ func (p *PostProcessor) PostProcess(ctx context.Context, ui packer.Ui, artifact 
 	// Get AWS base config
 	awsCfg, err := p.config.AccessConfig.GetAWSConfig(ctx)
 	if err != nil {
-		return artifact, true, false, err
+		return artifact, keepInputArtifactBool, false, err
 	}
 
 	// Parse AMIs from artifact
 	if artifact.Id() == "" {
-		return artifact, false, false, nil
+		return artifact, keepInputArtifactBool, false, nil
 	}
 	amis, err := helpers.ParseArtifactID(artifact.Id())
 	if err != nil {
-		return artifact, true, false, err
+		return artifact, keepInputArtifactBool, false, err
 	}
 
 	// Attach watermarks
@@ -151,7 +156,7 @@ func (p *PostProcessor) PostProcess(ctx context.Context, ui packer.Ui, artifact 
 
 		whoami, err := stsSvc.GetCallerIdentity(ctx, &sts.GetCallerIdentityInput{})
 		if err != nil {
-			return artifact, true, false, fmt.Errorf("GetCallerIdentity: %w", err)
+			return artifact, keepInputArtifactBool, false, fmt.Errorf("GetCallerIdentity: %w", err)
 		}
 		ui.Say(*whoami.Arn)
 
@@ -164,7 +169,7 @@ func (p *PostProcessor) PostProcess(ctx context.Context, ui packer.Ui, artifact 
 			})
 			if err != nil {
 				ui.Error(err.Error())
-				return artifact, true, false, fmt.Errorf(
+				return artifact, keepInputArtifactBool, false, fmt.Errorf(
 					"error attaching watermark %q to AMI %s in %s: %w",
 					watermarkName, ref.ID, ref.Region, err,
 				)
@@ -174,8 +179,8 @@ func (p *PostProcessor) PostProcess(ctx context.Context, ui packer.Ui, artifact 
 		}
 	}
 
-	// Pass through original artifact
-	return artifact, false, false, nil
+	// Pass through the original artifact and keep it by default.
+	return artifact, keepInputArtifactBool, false, nil
 }
 
 // watermarkNameRegex defines the allowed characters for a watermark name.

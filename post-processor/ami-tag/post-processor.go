@@ -105,19 +105,19 @@ func (p *PostProcessor) PostProcess(ctx context.Context, ui packer.Ui, artifact 
 		if bid == ami_copy.BuilderId {
 			msg += ". Place ami-tag before ami-copy in the post-processor chain, or use the ami-copy tags option"
 		}
-		return artifact, true, false, fmt.Errorf("%s", msg)
+		return artifact, keepInputArtifactBool, false, fmt.Errorf("%s", msg)
 	}
 
 	// Step 2: Parse artifact ID into (region, ami-id) pairs.
 	amis, err := helpers.ParseArtifactID(artifact.Id())
 	if err != nil {
-		return artifact, true, false, err
+		return artifact, keepInputArtifactBool, false, err
 	}
 
 	// Step 3: Get the base AWS config.
 	awsCfg, err := p.config.AccessConfig.GetAWSConfig(ctx)
 	if err != nil {
-		return artifact, true, false, err
+		return artifact, keepInputArtifactBool, false, err
 	}
 
 	// Step 4: Get generated data.
@@ -193,7 +193,7 @@ func (p *PostProcessor) PostProcess(ctx context.Context, ui packer.Ui, artifact 
 	}
 
 	if len(allErrors) > 0 {
-		return artifact, true, false, &packer.MultiError{Errors: allErrors}
+		return artifact, keepInputArtifactBool, false, &packer.MultiError{Errors: allErrors}
 	}
 
 	// Pass 2 — tag each AMI with pre-rendered map.
@@ -206,21 +206,24 @@ func (p *PostProcessor) PostProcess(ctx context.Context, ui packer.Ui, artifact 
 			r.ami.ID, r.ami.Region, keys))
 		ec2Tags := toEC2Tags(r.rendered)
 		if err := retryCreateTags(ctx, r.client, r.ami, ec2Tags, p.retryDelay); err != nil {
-			return artifact, true, false, fmt.Errorf(
+			return artifact, keepInputArtifactBool, false, fmt.Errorf(
 				"error tagging AMI %s in %s: %w", r.ami.ID, r.ami.Region, err)
 		}
 		ui.Say(fmt.Sprintf("Tagged AMI %s in %s", r.ami.ID, r.ami.Region))
 	}
 
 	// Pass through the original artifact and keep it by default.
-	return artifact, true, false, nil
+	return artifact, keepInputArtifactBool, false, nil
 }
 
 const (
-	maxTags        = 50
-	reservedPrefix = "aws:"
-	maxKeyLen      = 128
-	maxValueLen    = 256
+	// Packer handles keep_input_artifact itself and does not pass it to plugins.
+	// This value is the default unless the user sets keep_input_artifact.
+	keepInputArtifactBool = true
+	maxTags               = 50
+	reservedPrefix        = "aws:"
+	maxKeyLen             = 128
+	maxValueLen           = 256
 )
 
 var (

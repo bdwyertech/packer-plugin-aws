@@ -216,9 +216,10 @@ var _ = Describe("PostProcess", func() {
 	})
 
 	// keepInputArtifact on success — when ami-watermark succeeds,
-	// keepInputArtifact must be false so the chain does not accumulate input artifacts.
+	// keepInputArtifact must default to true so Packer does not destroy the
+	// watermarked AMI; an explicit keep_input_artifact still overrides it.
 	Context("keepInputArtifact on success", func() {
-		It("returns keepInputArtifact=false", func() {
+		It("returns keepInputArtifact=true", func() {
 			artifact := &mockArtifact{
 				builderId: "mitchellh.amazonebs",
 				id:        "",
@@ -238,8 +239,8 @@ var _ = Describe("PostProcess", func() {
 				context.Background(), &mockUi{}, artifact,
 			)
 			Expect(err).NotTo(HaveOccurred())
-			Expect(keepInputArtifact).To(BeFalse(),
-				"causes input artifact duplication across post-processor chain")
+			Expect(keepInputArtifact).To(BeTrue(),
+				"Packer would destroy the watermarked AMI")
 		})
 	})
 

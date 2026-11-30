@@ -145,19 +145,19 @@ func (p *PostProcessor) PostProcess(ctx context.Context, ui packer.Ui, artifact 
 
 	// Ensure we're being called from a supported builder
 	if !helpers.IsAMIBuilder(artifact.BuilderId()) {
-		return artifact, true, false, fmt.Errorf("unexpected artifact type: %s\nCan only export from Amazon builders", artifact.BuilderId())
+		return artifact, keepArtifactBool, false, fmt.Errorf("unexpected artifact type: %s\nCan only export from Amazon builders", artifact.BuilderId())
 	}
 
 	// Get AWS config
 	awsCfg, err := p.config.AccessConfig.GetAWSConfig(ctx)
 	if err != nil {
-		return artifact, true, false, err
+		return artifact, keepArtifactBool, false, err
 	}
 
 	// Parse AMIs from artifact
 	amis, err := helpers.ParseArtifactID(artifact.Id())
 	if err != nil {
-		return artifact, true, false, fmt.Errorf("parsing artifact ID: %w", err)
+		return artifact, keepArtifactBool, false, fmt.Errorf("parsing artifact ID: %w", err)
 	}
 
 	// Build list of copy operations
@@ -173,7 +173,7 @@ func (p *PostProcessor) PostProcess(ctx context.Context, ui packer.Ui, artifact 
 		}
 		source, err := locateFn(ctx, ref.ID, client)
 		if err != nil || source == nil {
-			return artifact, true, false, err
+			return artifact, keepArtifactBool, false, err
 		}
 		// Create copy operations for each target
 		for _, tgt := range p.config.Targets {
@@ -253,7 +253,7 @@ func (p *PostProcessor) PostProcess(ctx context.Context, ui packer.Ui, artifact 
 	// Execute copies
 	copiedAmis, copyErrs := p.executeCopies(copies, ui)
 	if copyErrCount := len(copyErrs.Errors); copyErrCount > 0 {
-		return artifact, true, false, fmt.Errorf(
+		return artifact, keepArtifactBool, false, fmt.Errorf(
 			"%d/%d AMI copies failed, manual reconciliation may be required", copyErrCount, len(copies))
 	}
 

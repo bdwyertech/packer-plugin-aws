@@ -156,7 +156,7 @@ var _ = Describe("PostProcess", func() {
 			)
 			Expect(err).NotTo(HaveOccurred())
 			Expect(result).To(Equal(artifact))
-			Expect(keep).To(BeFalse())
+			Expect(keep).To(BeTrue())
 			Expect(forceOverride).To(BeFalse())
 
 			Expect(ec2Fake).NotTo(BeNil())
