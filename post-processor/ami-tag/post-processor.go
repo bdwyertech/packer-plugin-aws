@@ -212,8 +212,8 @@ func (p *PostProcessor) PostProcess(ctx context.Context, ui packer.Ui, artifact 
 		ui.Say(fmt.Sprintf("Tagged AMI %s in %s", r.ami.ID, r.ami.Region))
 	}
 
-	// All AMIs tagged successfully — pass through the original artifact.
-	return artifact, false, false, nil
+	// Pass through the original artifact and keep it by default.
+	return artifact, true, false, nil
 }
 
 const (
@@ -222,10 +222,6 @@ const (
 	maxKeyLen      = 128
 	maxValueLen    = 256
 )
-
-// retryTries is kept as a package-level alias for backward compatibility
-// with tests that reference it.
-var retryTries = helpers.TagRetryTries
 
 var (
 	errMergedTagLimit = errors.New("merged tag count exceeds limit")

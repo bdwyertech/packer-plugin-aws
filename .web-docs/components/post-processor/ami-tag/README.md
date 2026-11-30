@@ -9,6 +9,15 @@ This is ideal for golden image pipelines where a central team builds AMIs, attac
 
 ### Optional
 
+- `keep_input_artifact` (bool) - Packer's core option. For successful tagging,
+  the input artifact is kept by default. Set this to `false` to allow Packer
+  to destroy it; because the output is the same artifact, this can deregister
+  the tagged AMI and delete its backing snapshots.
+
+Packer may report the same AMI more than once because the retained input and
+the output are identical. Other post-processors in a chain can still destroy
+the AMI according to their own retention settings.
+
 In addition to the above, the following standard AWS authentication fields are supported:
 
 - `access_key` (string) - AWS access key
@@ -178,6 +187,9 @@ tagging on all AMIs in the artifact.
 - `TagLimitExceeded` is not retried and reports the 50-tag limit clearly
 - If the union of existing and configured tags would exceed 50, the error is
   reported before calling `CreateTags`
+- If the post-processor fails, Packer may destroy the builder artifact even
+  when `keep_input_artifact` is `true`; Packer does not apply that setting
+  when the post-processor returns an error
 - Errors and logs show tag keys only, never rendered values
 
 ## Notes

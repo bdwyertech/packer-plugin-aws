@@ -128,6 +128,18 @@ var _ = Describe("PostProcess", func() {
 		ui = &packer.MockUi{}
 	})
 
+	It("keeps the input artifact by default and allows an explicit override", func() {
+		configure(map[string]interface{}{"Env": "prod"})
+		art := newArtifact(nil)
+
+		result, keep, forceOverride, err := p.PostProcess(context.Background(), ui, art)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(mock.createInputs).To(HaveLen(1))
+		Expect(result).To(BeIdenticalTo(art))
+		Expect(keep).To(BeTrue())
+		Expect(forceOverride).To(BeFalse())
+	})
+
 	It("both map shapes give identical CreateTags input", func() {
 		configure(map[string]interface{}{"Name": "{{ .SourceAMIName }}"})
 		shapes := []interface{}{
