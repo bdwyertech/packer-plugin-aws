@@ -5,14 +5,10 @@ package logging
 
 import (
 	"bufio"
-	"bytes"
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"net/http"
-	"net/http/httputil"
-	"net/textproto"
 	"regexp"
 	"strconv"
 	"strings"
@@ -37,7 +33,7 @@ func DecomposeHTTPRequest(ctx context.Context, req *http.Request) (map[string]an
 	attributes = append(attributes, httpconv.ClientRequest(req)...)
 	// Remove empty `http.flavor`
 	attributes = slices.Filter(attributes, func(attr attribute.KeyValue) bool {
-		return attr.Key != semconv.HTTPFlavorKey || attr.Value.Emit() != ""
+		return attr.Key != semconv.HTTPFlavorKey || attr.Value.String() != ""
 	})
 
 	attributes = append(attributes, decomposeRequestHeaders(req)...)
@@ -116,27 +112,29 @@ var _ RequestBodyLogger = &defaultRequestBodyLogger{}
 type defaultRequestBodyLogger struct{}
 
 func (l *defaultRequestBodyLogger) Log(ctx context.Context, req *http.Request, attrs *[]attribute.KeyValue) error {
-	reqBytes, err := httputil.DumpRequestOut(req, true)
-	if err != nil {
-		return err
+	if req.Body == nil || req.Body == http.NoBody {
+		*attrs = append(*attrs, attribute.String("http.request.body", ""))
+		return nil
 	}
 
-	reader := textproto.NewReader(bufio.NewReader(bytes.NewReader(reqBytes)))
+	// original is borrowed from the pool and teed into while scanning. Ownership
+	// is transferred to NewPooledBody, which returns it to the pool on Close.
+	original := requestBufferPool.Get()
 
-	if _, err = reader.ReadLine(); err != nil {
-		return err
-	}
+	tee := io.TeeReader(req.Body, original)
 
-	if _, err = reader.ReadMIMEHeader(); err != nil {
-		return err
-	}
+	reader := NewBodyReader(tee, maxRequestBodyLen)
 
 	body, err := ReadTruncatedBody(reader, maxRequestBodyLen)
 	if err != nil {
+		requestBufferPool.Put(original)
 		return err
 	}
 
 	*attrs = append(*attrs, attribute.String("http.request.body", body))
+
+	// Restore the full body for the SDK serialiser.
+	req.Body = NewPooledBody(requestBufferPool, original, req.Body)
 
 	return nil
 }
@@ -185,8 +183,20 @@ func s3BodyRedacted(length int64, contentType string) string {
 
 const byteSizeStep = 1024.0
 
+// byteSizeUnits are the units used by formatByteSize, in increasing order of
+// magnitude. The list covers the full range of int64, so that the loop in
+// formatByteSize can never run out of units and report a size using a unit
+// which is too small.
+var byteSizeUnits = []string{"KB", "MB", "GB", "TB", "PB", "EB"}
+
 func formatByteSize(size int64) string {
 	p := message.NewPrinter(message.MatchLanguage("en"))
+
+	// A negative size means the length of the body is not known, for example a
+	// request or response using chunked transfer encoding.
+	if size < 0 {
+		return "unknown size"
+	}
 
 	if size <= 1024*1.5 {
 		return p.Sprintf("%d bytes", size)
@@ -194,7 +204,7 @@ func formatByteSize(size int64) string {
 
 	sizef := float64(size) / byteSizeStep
 	var unit string
-	for _, unit = range []string{"KB", "MB", "GB"} {
+	for _, unit = range byteSizeUnits {
 		if sizef < byteSizeStep {
 			break
 		}
@@ -320,25 +330,120 @@ func cleanUpHeaderAttributes(attrs []attribute.KeyValue) []attribute.KeyValue {
 	})
 }
 
-func ReadTruncatedBody(reader *textproto.Reader, len int) (string, error) {
-	var builder strings.Builder
-	for {
-		line, err := reader.ReadLine()
-		if errors.Is(err, io.EOF) {
-			break
-		}
-		if err != nil {
-			return "", err
-		}
-		fmt.Fprintln(&builder, line)
-		if builder.Len() >= len {
-			fmt.Fprint(&builder, "[truncated...]")
-			break
-		}
+const sensitiveValueLookahead = 40
+const truncationMarker = "[truncated...]"
+
+func bodyLogBufferSize(length int) int {
+	return length + sensitiveValueLookahead + 1
+}
+
+func NewBodyReader(reader io.Reader, length int) *bufio.Reader {
+	return bufio.NewReaderSize(reader, bodyLogBufferSize(length))
+}
+
+func ReadTruncatedBody(reader *bufio.Reader, length int) (string, error) {
+	if length < 0 {
+		length = 0
 	}
 
-	body := builder.String()
-	body = MaskAWSSensitiveValues(body)
+	var builder strings.Builder
+	visibleLimit := length
+	if length >= len(truncationMarker) {
+		visibleLimit -= len(truncationMarker)
+	}
+	pendingCR := false
+	lineStarted := false
+	truncated := false
+	visibleLen := 0
+	appendPart := func(part []byte) {
+		if !truncated {
+			remaining := visibleLimit - visibleLen
+			if len(part) <= remaining {
+				builder.Write(part)
+				visibleLen += len(part)
+				return
+			}
 
-	return body, nil
+			builder.Write(part[:remaining])
+			visibleLen += remaining
+			truncated = true
+			part = part[remaining:]
+		}
+
+		remaining := visibleLen + sensitiveValueLookahead - builder.Len()
+		if len(part) > remaining {
+			part = part[:remaining]
+		}
+		builder.Write(part)
+	}
+	truncatedResult := func() string {
+		if length < len(truncationMarker) {
+			return truncationMarker[:length]
+		}
+		masked := MaskAWSSensitiveValues(builder.String())
+		return masked[:visibleLen] + truncationMarker[:length-visibleLen]
+	}
+	for {
+		line, err := reader.ReadSlice('\n')
+		if err != nil && err != io.EOF && err != bufio.ErrBufferFull {
+			return "", err
+		}
+
+		startsNewline := len(line) > 0 && line[0] == '\n'
+		endsLine := len(line) > 0 && line[len(line)-1] == '\n'
+		if endsLine {
+			line = line[:len(line)-1]
+		}
+
+		if pendingCR {
+			pendingCR = false
+			if !startsNewline {
+				appendPart([]byte{'\r'})
+				lineStarted = true
+			}
+		}
+
+		if endsLine && len(line) > 0 && line[len(line)-1] == '\r' {
+			line = line[:len(line)-1]
+		} else if err == bufio.ErrBufferFull && len(line) > 0 && line[len(line)-1] == '\r' {
+			line = line[:len(line)-1]
+			pendingCR = true
+		}
+
+		if len(line) > 0 {
+			appendPart(line)
+			lineStarted = true
+		}
+
+		if endsLine {
+			appendPart([]byte{'\n'})
+			lineStarted = false
+		}
+
+		if truncated && builder.Len() >= visibleLen+sensitiveValueLookahead {
+			if _, err := reader.Peek(1); err != nil && err != io.EOF && err != bufio.ErrBufferFull {
+				return "", err
+			}
+			return truncatedResult(), nil
+		}
+
+		switch err {
+		case nil, bufio.ErrBufferFull:
+			continue
+		case io.EOF:
+			if pendingCR {
+				appendPart([]byte{'\r'})
+				lineStarted = true
+			}
+			if lineStarted {
+				appendPart([]byte{'\n'})
+			}
+			if truncated && builder.Len() > length {
+				return truncatedResult(), nil
+			}
+			return MaskAWSSensitiveValues(builder.String()), nil
+		default:
+			return "", err
+		}
+	}
 }

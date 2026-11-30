@@ -1,4 +1,4 @@
-// Copyright IBM Corp. 2013, 2025
+// Copyright IBM Corp. 2013, 2026
 // SPDX-License-Identifier: MPL-2.0
 
 //go:generate packer-sdc mapstructure-to-hcl2 -type Config
@@ -49,10 +49,10 @@ type Config struct {
 	// GeneratedData
 
 	ctx           interpolate.Context
-	generatedData map[string]interface{}
+	generatedData map[string]any
 }
 
-func Decode(config *Config, raws ...interface{}) error {
+func Decode(config *Config, raws ...any) error {
 	err := configHelper.Decode(config, &configHelper.DecodeOpts{
 		Interpolate:        true,
 		InterpolateContext: &config.ctx,

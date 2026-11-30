@@ -14,7 +14,7 @@ type Datasource interface {
 	HCL2Speccer
 
 	// Configure takes values from HCL2 and applies them to the struct
-	Configure(...interface{}) error
+	Configure(...any) error
 
 	// OutputSpec is the HCL2 layout of the variable output, it will allow
 	// Packer to validate whether someone is using the output of the data
@@ -23,4 +23,12 @@ type Datasource interface {
 
 	// Execute the func call and return the values
 	Execute() (cty.Value, error)
+}
+
+// SensitiveOutputer is an optional interface for a Datasource whose outputs
+// contain secrets. Packer hides the string values of the named top-level
+// outputs, as declared in OutputSpec, from its UI and logs after Execute.
+type SensitiveOutputer interface {
+	// SensitiveOutputs returns the names of the outputs to hide.
+	SensitiveOutputs() []string
 }

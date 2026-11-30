@@ -8,6 +8,7 @@ import (
 	"encoding/gob"
 	"fmt"
 	"log"
+	"net/rpc"
 
 	"github.com/hashicorp/hcl/v2/hcldec"
 	"github.com/hashicorp/packer-plugin-sdk/packer"
@@ -22,14 +23,14 @@ type datasource struct {
 }
 
 type DatasourceConfigureArgs struct {
-	Configs []interface{}
+	Configs []any
 }
 
 type DatasourceConfigureResponse struct {
 	Error *BasicError
 }
 
-func (d *datasource) Configure(configs ...interface{}) error {
+func (d *datasource) Configure(configs ...any) error {
 	configs, err := encodeCTYValues(configs)
 	if err != nil {
 		return err
@@ -50,7 +51,7 @@ type OutputSpecResponse struct {
 
 func (d *datasource) OutputSpec() hcldec.ObjectSpec {
 	resp := new(OutputSpecResponse)
-	if err := d.client.Call(d.endpoint+".OutputSpec", new(interface{}), resp); err != nil {
+	if err := d.client.Call(d.endpoint+".OutputSpec", new(any), resp); err != nil {
 		err := fmt.Errorf("Datasource.OutputSpec failed: %v", err)
 		panic(err.Error())
 	}
@@ -60,7 +61,7 @@ func (d *datasource) OutputSpec() hcldec.ObjectSpec {
 		res := hcldec.ObjectSpec{}
 		err := gob.NewDecoder(bytes.NewReader(resp.OutputSpec)).Decode(&res)
 		if err != nil {
-			panic(fmt.Sprintf("datasource: failed to deserialise HCL spec from gob: %s", err))
+			panic(fmt.Sprintf("datasource: failed to deserialize HCL spec from gob: %s", err))
 		}
 		return res
 	}
@@ -68,7 +69,7 @@ func (d *datasource) OutputSpec() hcldec.ObjectSpec {
 	log.Printf("[DEBUG] - datasource: receiving OutputSpec as gob")
 	res, err := protobufToHCL2Spec(resp.OutputSpec)
 	if err != nil {
-		panic(fmt.Sprintf("datasource: failed to deserialise HCL spec from protobuf: %s", err))
+		panic(fmt.Sprintf("datasource: failed to deserialize HCL spec from protobuf: %s", err))
 	}
 	return res
 }
@@ -80,7 +81,7 @@ type ExecuteResponse struct {
 
 func (d *datasource) Execute() (cty.Value, error) {
 	resp := new(ExecuteResponse)
-	if err := d.client.Call(d.endpoint+".Execute", new(interface{}), resp); err != nil {
+	if err := d.client.Call(d.endpoint+".Execute", new(any), resp); err != nil {
 		err := fmt.Errorf("Datasource.Execute failed: %v", err)
 		return cty.NilVal, err
 	}
@@ -108,6 +109,26 @@ func (d *datasource) Execute() (cty.Value, error) {
 		err = resp.Error
 	}
 	return res, err
+}
+
+type SensitiveOutputsResponse struct {
+	Outputs []string
+}
+
+func (d *datasource) SensitiveOutputs() []string {
+	method := d.endpoint + ".SensitiveOutputs"
+	resp := new(SensitiveOutputsResponse)
+	if err := d.client.Call(method, new(any), resp); err != nil {
+		// Plugins built with an older SDK do not serve this method. Any other
+		// failure must not be mistaken for "no sensitive outputs", or callers
+		// would skip redacting secrets.
+		if err == rpc.ServerError("rpc: can't find method "+method) {
+			log.Printf("[DEBUG] - datasource: SensitiveOutputs unavailable: %v", err)
+			return nil
+		}
+		panic(fmt.Sprintf("Datasource.SensitiveOutputs failed: %v", err))
+	}
+	return resp.Outputs
 }
 
 // DatasourceServer wraps a packer.Datasource implementation and makes it
@@ -150,7 +171,7 @@ func (d *DatasourceServer) OutputSpec(args *DatasourceConfigureArgs, reply *Outp
 	return err
 }
 
-func (d *DatasourceServer) Execute(args *interface{}, reply *ExecuteResponse) error {
+func (d *DatasourceServer) Execute(args *any, reply *ExecuteResponse) error {
 	spec, err := d.d.Execute()
 	reply.Error = NewBasicError(err)
 
@@ -174,7 +195,14 @@ func (d *DatasourceServer) Execute(args *interface{}, reply *ExecuteResponse) er
 	return err
 }
 
-func (d *DatasourceServer) Cancel(args *interface{}, reply *interface{}) error {
+func (d *DatasourceServer) SensitiveOutputs(args *any, reply *SensitiveOutputsResponse) error {
+	if s, ok := d.d.(packer.SensitiveOutputer); ok {
+		reply.Outputs = s.SensitiveOutputs()
+	}
+	return nil
+}
+
+func (d *DatasourceServer) Cancel(args *any, reply *any) error {
 	if d.contextCancel != nil {
 		d.contextCancel()
 	}

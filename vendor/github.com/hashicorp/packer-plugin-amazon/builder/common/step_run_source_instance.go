@@ -41,6 +41,7 @@ type StepRunSourceInstance struct {
 	HttpTokens                        string
 	HttpPutResponseHopLimit           int64
 	InstanceMetadataTags              string
+	HttpProtocolIpv6                  string
 	InstanceInitiatedShutdownBehavior string
 	InstanceType                      string
 	IsRestricted                      bool
@@ -55,6 +56,7 @@ type StepRunSourceInstance struct {
 	VolumeTags                        map[string]string
 	NoEphemeral                       bool
 	EnableNitroEnclave                bool
+	EnableNestedVirtualization        bool
 	IsBurstableInstanceType           bool
 
 	instanceId string
@@ -123,6 +125,11 @@ func (s *StepRunSourceInstance) Run(ctx context.Context, state multistep.StateBa
 		Enabled: &s.EnableNitroEnclave,
 	}
 
+	if s.EnableNestedVirtualization {
+		log.Println("Warning: EnableNestedVirtualization is not supported with the legacy AWS SDK v1. " +
+			"Use the ebs, ebssurrogate, or ebs-volume builders which use the AWS SDK v2.")
+	}
+
 	az := state.Get("availability_zone").(string)
 	runOpts := &ec2.RunInstancesInput{
 		ImageId:             &s.SourceAMI,
@@ -174,6 +181,10 @@ func (s *StepRunSourceInstance) Run(ctx context.Context, state multistep.StateBa
 
 	if s.InstanceMetadataTags == "enabled" {
 		runOpts.MetadataOptions.InstanceMetadataTags = aws.String(s.InstanceMetadataTags)
+	}
+
+	if s.HttpProtocolIpv6 == "enabled" {
+		runOpts.MetadataOptions.HttpProtocolIpv6 = aws.String(s.HttpProtocolIpv6)
 	}
 
 	// Collect tags for tagging on resource creation

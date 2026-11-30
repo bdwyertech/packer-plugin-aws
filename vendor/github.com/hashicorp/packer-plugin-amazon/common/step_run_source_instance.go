@@ -42,6 +42,7 @@ type StepRunSourceInstance struct {
 	HttpTokens                        string
 	HttpPutResponseHopLimit           int32
 	InstanceMetadataTags              string
+	HttpProtocolIpv6                  string
 	InstanceInitiatedShutdownBehavior string
 	InstanceType                      string
 	IsRestricted                      bool
@@ -56,6 +57,7 @@ type StepRunSourceInstance struct {
 	VolumeTags                        map[string]string
 	NoEphemeral                       bool
 	EnableNitroEnclave                bool
+	EnableNestedVirtualization        bool
 	IsBurstableInstanceType           bool
 
 	instanceId string
@@ -125,6 +127,13 @@ func (s *StepRunSourceInstance) Run(ctx context.Context, state multistep.StateBa
 		Enabled: &s.EnableNitroEnclave,
 	}
 
+	var cpuOptions *ec2types.CpuOptionsRequest
+	if s.EnableNestedVirtualization {
+		cpuOptions = &ec2types.CpuOptionsRequest{
+			NestedVirtualization: ec2types.NestedVirtualizationSpecificationEnabled,
+		}
+	}
+
 	az := state.Get("availability_zone").(string)
 	runOpts := &ec2.RunInstancesInput{
 		ImageId:             &s.SourceAMI,
@@ -137,6 +146,7 @@ func (s *StepRunSourceInstance) Run(ctx context.Context, state multistep.StateBa
 		Placement:           &ec2types.Placement{AvailabilityZone: &az},
 		EbsOptimized:        &s.EbsOptimized,
 		EnclaveOptions:      &enclaveOptions,
+		CpuOptions:          cpuOptions,
 	}
 
 	if s.NoEphemeral {
@@ -176,6 +186,10 @@ func (s *StepRunSourceInstance) Run(ctx context.Context, state multistep.StateBa
 
 	if s.InstanceMetadataTags == "enabled" {
 		runOpts.MetadataOptions.InstanceMetadataTags = ec2types.InstanceMetadataTagsState(s.InstanceMetadataTags)
+	}
+
+	if s.HttpProtocolIpv6 == "enabled" {
+		runOpts.MetadataOptions.HttpProtocolIpv6 = ec2types.InstanceMetadataProtocolState(s.HttpProtocolIpv6)
 	}
 
 	// Collect tags for tagging on resource creation

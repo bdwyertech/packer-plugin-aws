@@ -44,6 +44,7 @@ type StepRunSpotInstance struct {
 	HttpTokens                        string
 	HttpPutResponseHopLimit           int64
 	InstanceMetadataTags              string
+	HttpProtocolIpv6                  string
 	InstanceInitiatedShutdownBehavior string
 	InstanceType                      string
 	Region                            string
@@ -60,6 +61,7 @@ type StepRunSpotInstance struct {
 	NoEphemeral                       bool
 	IsBurstableInstanceType           bool
 	EnableUnlimitedCredits            bool
+	EnableNestedVirtualization        bool
 
 	instanceId string
 }
@@ -168,6 +170,11 @@ func (s *StepRunSpotInstance) CreateTemplateData(userData *string, az string,
 		templateData.CreditSpecification = &ec2.CreditSpecificationRequest{CpuCredits: aws.String(CPUCreditsUnlimited)}
 	}
 
+	if s.EnableNestedVirtualization {
+		log.Println("Warning: EnableNestedVirtualization is not supported with the legacy AWS SDK v1. " +
+			"Use the ebs, ebssurrogate, or ebs-volume builders which use the AWS SDK v2.")
+	}
+
 	if s.HttpEndpoint == "enabled" {
 		templateData.MetadataOptions = &ec2.LaunchTemplateInstanceMetadataOptionsRequest{
 			HttpEndpoint:            &s.HttpEndpoint,
@@ -178,6 +185,10 @@ func (s *StepRunSpotInstance) CreateTemplateData(userData *string, az string,
 
 	if s.InstanceMetadataTags == "enabled" {
 		templateData.MetadataOptions.InstanceMetadataTags = aws.String(s.InstanceMetadataTags)
+	}
+
+	if s.HttpProtocolIpv6 == "enabled" {
+		templateData.MetadataOptions.HttpProtocolIpv6 = aws.String(s.HttpProtocolIpv6)
 	}
 
 	// If instance type is not set, we'll just pick the lowest priced instance

@@ -5,10 +5,8 @@ package ec2
 import (
 	"context"
 	"fmt"
-	awsmiddleware "github.com/aws/aws-sdk-go-v2/aws/middleware"
 	"github.com/aws/aws-sdk-go-v2/service/ec2/types"
 	"github.com/aws/smithy-go/middleware"
-	smithyhttp "github.com/aws/smithy-go/transport/http"
 )
 
 // Creates a secondary subnet in a secondary network.
@@ -17,10 +15,13 @@ import (
 // existing secondary subnet in the secondary network. After you create a secondary
 // subnet, you can't change its CIDR block.
 //
-// The allowed size for a secondary subnet CIDR block is between /28 netmask (16
-// IP addresses) and /12 netmask (1,048,576 IP addresses). Amazon reserves the
-// first four IP addresses and the last IP address in each secondary subnet for
-// internal use.
+// For an IPv4 CIDR block, the allowed size is between /28 netmask and /12
+// netmask. For an IPv6 CIDR block, the allowed size is between /44 netmask and /64
+// netmask. Amazon Web Services reserves IP addresses in each secondary subnet for
+// internal use. In an rdma secondary subnet, Amazon Web Services reserves the
+// first four IP addresses and the last IP address. In a virtual-edge secondary
+// subnet, Amazon Web Services reserves the first five IP addresses and the last IP
+// address.
 func (c *Client) CreateSecondarySubnet(ctx context.Context, params *CreateSecondarySubnetInput, optFns ...func(*Options)) (*CreateSecondarySubnetOutput, error) {
 	if params == nil {
 		params = &CreateSecondarySubnetInput{}
@@ -38,25 +39,23 @@ func (c *Client) CreateSecondarySubnet(ctx context.Context, params *CreateSecond
 
 type CreateSecondarySubnetInput struct {
 
-	// The IPv4 CIDR block for the secondary subnet. The CIDR block size must be
-	// between /12 and /28.
-	//
-	// This member is required.
-	Ipv4CidrBlock *string
-
 	// The ID of the secondary network in which to create the secondary subnet.
 	//
 	// This member is required.
 	SecondaryNetworkId *string
 
-	// The Availability Zone for the secondary subnet. You cannot specify both
-	// AvailabilityZone and AvailabilityZoneId in the same request.
+	// The Availability Zone for the secondary subnet. You must specify either
+	// AvailabilityZone or AvailabilityZoneId , but not both. For a secondary subnet in
+	// a virtual-edge secondary network, specify the Availability Zone that you
+	// specified when you created the secondary network.
 	AvailabilityZone *string
 
-	// The ID of the Availability Zone for the secondary subnet. This option is
-	// preferred over AvailabilityZone as it provides a consistent identifier across
-	// Amazon Web Services accounts. You cannot specify both AvailabilityZone and
-	// AvailabilityZoneId in the same request.
+	// The ID of the Availability Zone for the secondary subnet. You must specify
+	// either AvailabilityZone or AvailabilityZoneId , but not both. For a secondary
+	// subnet in a virtual-edge secondary network, specify the Availability Zone that
+	// you specified when you created the secondary network. This option is preferred
+	// over AvailabilityZone because it provides a consistent identifier across Amazon
+	// Web Services accounts.
 	AvailabilityZoneId *string
 
 	// Unique, case-sensitive identifier that you provide to ensure the idempotency of
@@ -70,6 +69,14 @@ type CreateSecondarySubnetInput struct {
 	// required permissions, the error response is DryRunOperation . Otherwise, it is
 	// UnauthorizedOperation .
 	DryRun *bool
+
+	// The IPv4 CIDR block for the secondary subnet. The allowed size for the CIDR
+	// block is between /28 netmask and /12 netmask.
+	Ipv4CidrBlock *string
+
+	// The IPv6 CIDR block for the secondary subnet. The CIDR block size must be
+	// between /44 and /64. Supported only for virtual-edge secondary networks.
+	Ipv6CidrBlock *string
 
 	// The tags to assign to the secondary subnet.
 	TagSpecifications []types.TagSpecification
@@ -93,9 +100,6 @@ type CreateSecondarySubnetOutput struct {
 }
 
 func (c *Client) addOperationCreateSecondarySubnetMiddlewares(stack *middleware.Stack, options Options) (err error) {
-	if err := stack.Serialize.Add(&setOperationInputMiddleware{}, middleware.After); err != nil {
-		return err
-	}
 	err = stack.Serialize.Add(&awsEc2query_serializeOpCreateSecondarySubnet{}, middleware.After)
 	if err != nil {
 		return err
@@ -104,53 +108,14 @@ func (c *Client) addOperationCreateSecondarySubnetMiddlewares(stack *middleware.
 	if err != nil {
 		return err
 	}
-	if err := addProtocolFinalizerMiddlewares(stack, options, "CreateSecondarySubnet"); err != nil {
-		return fmt.Errorf("add protocol finalizers: %v", err)
-	}
 
-	if err = addlegacyEndpointContextSetter(stack, options); err != nil {
-		return err
-	}
-	if err = addSetLoggerMiddleware(stack, options); err != nil {
-		return err
-	}
-	if err = addClientRequestID(stack); err != nil {
-		return err
-	}
-	if err = addComputeContentLength(stack); err != nil {
-		return err
-	}
 	if err = addResolveEndpointMiddleware(stack, options); err != nil {
 		return err
 	}
 	if err = addComputePayloadSHA256(stack); err != nil {
 		return err
 	}
-	if err = addRetry(stack, options, c); err != nil {
-		return err
-	}
-	if err = addRawResponseToMetadata(stack); err != nil {
-		return err
-	}
-	if err = addRecordResponseTiming(stack); err != nil {
-		return err
-	}
-	if err = addSpanRetryLoop(stack, options); err != nil {
-		return err
-	}
-	if err = addClientUserAgent(stack, options); err != nil {
-		return err
-	}
-	if err = smithyhttp.AddErrorCloseResponseBodyMiddleware(stack); err != nil {
-		return err
-	}
-	if err = smithyhttp.AddCloseResponseBodyMiddleware(stack); err != nil {
-		return err
-	}
-	if err = addSetLegacyContextSigningOptionsMiddleware(stack); err != nil {
-		return err
-	}
-	if err = addUserAgentRetryMode(stack, options); err != nil {
+	if err = addRecordResponseTiming(stack, options); err != nil {
 		return err
 	}
 	if err = addCredentialSource(stack, options); err != nil {
@@ -160,12 +125,6 @@ func (c *Client) addOperationCreateSecondarySubnetMiddlewares(stack *middleware.
 		return err
 	}
 	if err = addOpCreateSecondarySubnetValidationMiddleware(stack); err != nil {
-		return err
-	}
-	if err = stack.Initialize.Add(newServiceMetadataMiddleware_opCreateSecondarySubnet(options.Region), middleware.Before); err != nil {
-		return err
-	}
-	if err = addRecursionDetection(stack); err != nil {
 		return err
 	}
 	if err = addRequestIDRetrieverMiddleware(stack); err != nil {
@@ -178,12 +137,6 @@ func (c *Client) addOperationCreateSecondarySubnetMiddlewares(stack *middleware.
 		return err
 	}
 	if err = addDisableHTTPSMiddleware(stack, options); err != nil {
-		return err
-	}
-	if err = addInterceptBeforeRetryLoop(stack, options); err != nil {
-		return err
-	}
-	if err = addInterceptAttempt(stack, options); err != nil {
 		return err
 	}
 	if err = addInterceptors(stack, options); err != nil {
@@ -223,12 +176,4 @@ func (m *idempotencyToken_initializeOpCreateSecondarySubnet) HandleInitialize(ct
 }
 func addIdempotencyToken_opCreateSecondarySubnetMiddleware(stack *middleware.Stack, cfg Options) error {
 	return stack.Initialize.Add(&idempotencyToken_initializeOpCreateSecondarySubnet{tokenProvider: cfg.IdempotencyTokenProvider}, middleware.Before)
-}
-
-func newServiceMetadataMiddleware_opCreateSecondarySubnet(region string) *awsmiddleware.RegisterServiceMetadata {
-	return &awsmiddleware.RegisterServiceMetadata{
-		Region:        region,
-		ServiceID:     ServiceID,
-		OperationName: "CreateSecondarySubnet",
-	}
 }

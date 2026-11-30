@@ -160,11 +160,13 @@ func (c *comm) Start(ctx context.Context, cmd *packersdk.RemoteCmd) (err error) 
 		err := session.Wait()
 		exitStatus := 0
 		if err != nil {
-			switch err := err.(type) {
-			case *ssh.ExitError:
-				exitStatus = err.ExitStatus()
+			var exitErr *ssh.ExitError
+			var missingErr *ssh.ExitMissingError
+			switch {
+			case errors.As(err, &exitErr):
+				exitStatus = exitErr.ExitStatus()
 				log.Printf("[ERROR] Remote command exited with '%d': %s", exitStatus, cmd.Command)
-			case *ssh.ExitMissingError:
+			case errors.As(err, &missingErr):
 				log.Printf("[ERROR] Remote command exited without exit status or exit signal.")
 				exitStatus = packersdk.CmdDisconnect
 			default:
@@ -179,18 +181,18 @@ func (c *comm) Start(ctx context.Context, cmd *packersdk.RemoteCmd) (err error) 
 func (c *comm) Upload(path string, input io.Reader, fi *os.FileInfo) error {
 	if c.config.UseSftp {
 		return c.sftpUploadSession(path, input, fi)
-	} else {
-		return c.scpUploadSession(path, input, fi)
 	}
+
+	return c.scpUploadSession(path, input, fi)
 }
 
 func (c *comm) UploadDir(dst string, src string, excl []string) error {
 	log.Printf("[DEBUG] Upload dir '%s' to '%s'", src, dst)
 	if c.config.UseSftp {
 		return c.sftpUploadDirSession(dst, src, excl)
-	} else {
-		return c.scpUploadDirSession(dst, src, excl)
 	}
+
+	return c.scpUploadDirSession(dst, src, excl)
 }
 
 func (c *comm) DownloadDir(src string, dst string, excl []string) error {
@@ -288,9 +290,9 @@ func (c *comm) newSession() (session *ssh.Session, err error) {
 
 		if c.client == nil {
 			return nil, errors.New("client not available")
-		} else {
-			return c.client.NewSession()
 		}
+
+		return c.client.NewSession()
 	}
 
 	return session, nil
@@ -695,10 +697,10 @@ func (c *comm) scpUploadDirSession(dst string, src string, excl []string) error 
 				return err
 			}
 			return scpUploadDirProtocol(srcBase, w, r, uploadEntries, fi)
-		} else {
-			// Trailing slash, so only upload the contents
-			return uploadEntries()
 		}
+
+		// Trailing slash, so only upload the contents
+		return uploadEntries()
 	}
 
 	return c.scpSession("scp -rvt "+dst, scpFunc)
@@ -816,7 +818,8 @@ func (c *comm) scpSession(scpCommand string, f func(io.Writer, *bufio.Reader) er
 	err = session.Wait()
 	log.Printf("[DEBUG] scp stderr (length %d): %s", stderr.Len(), stderr.String())
 	if err != nil {
-		if exitErr, ok := err.(*ssh.ExitError); ok {
+		var exitErr *ssh.ExitError
+		if errors.As(err, &exitErr) {
 			// Otherwise, we have an ExitError, meaning we can just read the
 			// exit status
 			log.Printf("[DEBUG] non-zero exit status: %d, %v", exitErr.ExitStatus(), err)
