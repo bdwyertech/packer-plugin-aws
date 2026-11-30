@@ -1,5 +1,5 @@
 
-This is ideal for golden image pipelines where a central team builds and watermarks AMIs, then shares them to application teams. The watermark propagates permanently to all derivative images.
+This is ideal for golden image pipelines where a central team builds and watermarks AMIs, then shares them to application teams. By default, the watermark is inherited by derivative images, letting consumers verify that an AMI originated from your account.
 
 ## Configuration Reference
 
@@ -113,13 +113,20 @@ Watermarks automatically propagate through:
 - `CopyImage`
 - `CreateRestoreImageTask`
 
-Only the AMI owner can attach or detach watermarks. Downstream consumers who receive a shared AMI via launch permissions cannot remove the watermark from the source or from derivatives they create.
+Only the owner of an AMI can attach or detach watermarks on that AMI. Accounts that receive a shared AMI via launch permissions cannot detach watermarks from your source AMI. However, a derivative AMI (for example, one created with `CopyImage` or `CreateImage`) is owned by the account that created it, and that owner can detach inherited watermarks from it. Detaching a watermark from an AMI does not remove it from derivatives that already carry it.
+
+Watermarks are therefore inherited by default but not enforced. They cannot be forged: the watermark key is always prefixed with the account ID of the account that attached it, so a present watermark reliably indicates provenance, but the absence of a watermark proves nothing. To require provenance, combine watermarks with:
+
+- [Allowed AMIs](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/ec2-allowed-amis.html) criteria that only permit images carrying your watermark key (for example, `111122223333:*`), enforced across your organization with a declarative policy
+- A service control policy that denies `ec2:DetachImageWatermark` to all but trusted administrators
+
+See [Use AMI watermarks to track and identify AMIs](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/ami-watermark.html) for details.
 
 ## Notes
 
-- Watermarks cannot be attached to public AMIs
+- Watermarks cannot be attached to public AMIs, and watermarked AMIs cannot be made public
 - Only the AMI owner can attach or detach watermarks
-- Downstream accounts receiving a shared AMI cannot remove inherited watermarks
+- Owners of derivative AMIs, including accounts that copied a shared AMI, can detach inherited watermarks
 - Watermark key format is `accountId:watermarkName`
 - Maximum 5 watermarks per AMI
 - If any watermark attachment fails, processing halts immediately (fail-fast)
